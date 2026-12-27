@@ -202,6 +202,7 @@ namespace USBGuard
             ["chart_title"]     = new[] { "التهديدات بآخر 8 أسابيع",              "Threats in the last 8 weeks" },
             ["toast_open"]      = new[] { "عرض",                                  "Open" },
             ["toast_update"]    = new[] { "تحديث",                                "Update" },
+            ["bf_message"]      = new[] { "Blue Fantasy: شلنا رسالة الفايروس من شاشة الدخول", "Blue Fantasy: removed the virus logon message" },
             ["installed"]       = new[] { "تم تثبيت USB Guard وصار يحمي جهازك ✓", "USB Guard is installed and protecting you ✓" },
         };
 

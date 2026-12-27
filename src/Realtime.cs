@@ -141,8 +141,9 @@ namespace USBGuard
             bool onUsb = false;
             try { onUsb = new DriveInfo(root).DriveType == DriveType.Removable; } catch { }
 
-            string reason = null;
-            if (onUsb && fi.Name.Equals("autorun.inf", StringComparison.OrdinalIgnoreCase) &&
+            string reason = KnownMalware.Identify(path);
+            if (reason != null) { }
+            else if (onUsb && fi.Name.Equals("autorun.inf", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(fi.DirectoryName.TrimEnd('\\') + "\\", root, StringComparison.OrdinalIgnoreCase))
                 reason = "autorun.inf";
             else if (Scanner.IsHiddenSys(fi.Attributes) && ext != ".inf" && ext != ".dll")

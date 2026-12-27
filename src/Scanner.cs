@@ -37,7 +37,7 @@ namespace USBGuard
         // اسماء فايروسات فلاشة معروفة (gamez وغيرها)
         static readonly string[] KnownBad =
         {
-            "gamez.exe", "gamez.lnk", "gamez.vbs", "gamez", "games.exe",
+            "gamez.exe", "gamez.lnk", "gamez.vbs", "gamez", "games.exe", "thumbs.com",
             "autorun.exe", "autorun.bat", "autorun.vbs", "autorun.cmd",
             "thumbs.exe", "desktop.exe", "system.exe", "svchost.exe", "winlogon.exe",
             "csrss.exe", "lsass.exe", "services.exe", "explorer.exe", "smss.exe",
@@ -197,6 +197,17 @@ namespace USBGuard
                     }
                 }
 
+                // 6-ب) بكل المجلدات: مجلدات وهمية (.scr بأيقونة مجلد) وفايروسات معروفة مثل Blue Fantasy
+                foreach (var f in AllFiles(root, ct))
+                {
+                    var why = KnownMalware.Identify(f);
+                    if (why != null && Remove(f, why)) Hit(r, why + ": " + f.Substring(root.Length));
+                }
+                // thumbs.db بالجذر يجي ويا Thumbs.com (ملف مساعد للفايروس)
+                var rootThumbsDb = Path.Combine(root, "thumbs.db");
+                if (r.Details.Any(d => d.StartsWith(KnownMalware.BlueFantasy)) && File.Exists(rootThumbsDb) && Remove(rootThumbsDb, KnownMalware.BlueFantasy))
+                    Hit(r, KnownMalware.BlueFantasy + ": thumbs.db");
+
                 // 7) تلقيح الفلاشة: مجلد autorun.inf محمي يمنع الفايروس يسوي ملف بنفس الاسم
                 P(72, "step_vaccine");
                 Vaccinate(root);
@@ -295,6 +306,21 @@ namespace USBGuard
             return r;
         }
 
+        static IEnumerable<string> AllFiles(string root, CancellationToken ct)
+        {
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                var d = stack.Pop();
+                if (Path.GetFileName(d.TrimEnd('\\')).Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (var f in SafeFiles(d)) yield return f;
+                foreach (var sub in SafeDirs(d))
+                    if ((SafeAttr(sub) & FileAttributes.ReparsePoint) == 0) stack.Push(sub);
+            }
+        }
+
         static void CheckFile(FileInfo f, ScanResult r)
         {
             try
@@ -302,6 +328,14 @@ namespace USBGuard
                 var ext = f.Extension.ToLowerInvariant();
                 var a = f.Attributes;
                 bool hs = IsHiddenSys(a);
+
+                // فايروسات معروفة بالاسم او البصمة (حتى داخل مجلد ويندوز)
+                var known = KnownMalware.Identify(f.FullName);
+                if (known != null)
+                {
+                    if (Remove(f.FullName, known, "HDD")) Hit(r, known + ": " + f.FullName);
+                    return;
+                }
                 if (IsUnderSystemDir(f.FullName)) return; // ملفات ويندوز والبرامج يفحصها Defender بس
 
                 if (hs && ScriptExt.Contains(ext))

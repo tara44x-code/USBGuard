@@ -64,6 +64,11 @@ namespace USBGuard
             P(40, "pc_step_startup");try { CleanStartupFolders(r); } catch (Exception ex) { Settings.Log("startup: " + ex.Message); }
             P(55, "pc_step_tasks");  try { CleanScheduledTasks(r); } catch (Exception ex) { Settings.Log("tasks: " + ex.Message); }
             P(70, "pc_step_system"); try { CleanWinlogon(r); CleanIfeo(r); } catch (Exception ex) { Settings.Log("sys: " + ex.Message); }
+            try
+            {
+                if (KnownMalware.RemoveLogonMessage() > 0) { r.Threats++; r.Details.Add(L.T("bf_message")); }
+            }
+            catch { }
             P(80, "pc_step_drives"); try { CleanFixedDriveRoots(r); } catch (Exception ex) { Settings.Log("drives: " + ex.Message); }
             P(83, "pc_step_hosts");
             try
@@ -123,6 +128,10 @@ namespace USBGuard
                     if (name == "wscript.exe" || name == "cscript.exe" || name == "mshta.exe")
                     {
                         if (IsSuspiciousCommand(cmd, out var found)) { bad = true; files.AddRange(found); }
+                    }
+                    else if (!string.IsNullOrEmpty(exe) && (KnownMalware.IsBadName(exe) || KnownMalware.HasMarker(exe)))
+                    {
+                        bad = true; files.Add(exe); // Blue Fantasy شغال بالذاكرة
                     }
                     else if (!string.IsNullOrEmpty(exe))
                     {
@@ -375,6 +384,16 @@ namespace USBGuard
                 try
                 {
                     if (d.DriveType != DriveType.Fixed || !d.IsReady) continue;
+                    var rootDir = d.RootDirectory.FullName;
+                    var thumbsCom = Path.Combine(rootDir, "thumbs.com");
+                    if (File.Exists(thumbsCom))
+                    {
+                        QuarantineFile(r, thumbsCom, KnownMalware.BlueFantasy, force: true);
+                        var tdb = Path.Combine(rootDir, "thumbs.db");
+                        if (File.Exists(tdb)) QuarantineFile(r, tdb, KnownMalware.BlueFantasy, force: true);
+                        r.Threats++;
+                        r.Details.Add(KnownMalware.BlueFantasy + ": " + thumbsCom);
+                    }
                     var inf = Path.Combine(d.RootDirectory.FullName, "autorun.inf");
                     if (!File.Exists(inf)) continue;
                     foreach (var target in Scanner.AutorunTargets(inf, d.RootDirectory.FullName))
@@ -431,12 +450,13 @@ namespace USBGuard
         // ==================================================================
         //  مساعدات
         // ==================================================================
-        static void QuarantineFile(PcResult r, string path, string reason)
+        static void QuarantineFile(PcResult r, string path, string reason, bool force = false)
         {
             try
             {
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
-                if (IsSystemProtected(path)) return;
+                if (!force && KnownMalware.Identify(path) != null) force = true;
+                if (!force && IsSystemProtected(path)) return;
                 if (Scanner.Remove(path, reason, "PC"))
                 {
                     if (!r.Details.Contains(Path.GetFileName(path))) r.Details.Add(Path.GetFileName(path));
@@ -472,6 +492,7 @@ namespace USBGuard
             foreach (Match m in FileRef.Matches(cmd))
             {
                 var p = (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim();
+                if (KnownMalware.IsBadName(p) || KnownMalware.HasMarker(p)) { bad = true; files.Add(p); continue; }
                 var ext = Path.GetExtension(p).ToLowerInvariant();
                 bool isScript = ScriptExt.Contains(ext);
                 bool onUsb = IsOnRemovable(p);

@@ -455,7 +455,7 @@ namespace USBGuard
             try
             {
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
-                if (!force && KnownMalware.Identify(path) != null) force = true;
+                if (!force && KnownMalware.IdentifyStrong(path) != null) force = true;
                 if (!force && IsSystemProtected(path)) return;
                 if (Scanner.Remove(path, reason, "PC"))
                 {

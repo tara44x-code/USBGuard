@@ -6,7 +6,7 @@ name: Build & Release
 on:
   push:
     branches: [ main ]
-    paths-ignore: [ '**.md', 'docs/**', 'script/**' ]
+    paths-ignore: [ '**.md', 'docs/**', 'script/**', 'signatures/**' ]
   workflow_dispatch:
 
 permissions:

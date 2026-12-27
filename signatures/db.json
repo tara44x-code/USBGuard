@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "updated": "2026-12-27",
+  "about": "USB Guard virus database - Muhannad Sat Link. names = exact file names, markers = text inside the file, hashes = SHA256 (lowercase) -> threat name",
+  "names": {
+    "thumbs.com": "Blue Fantasy"
+  },
+  "markers": {
+    "81u3f4nt45y": "Blue Fantasy",
+    "Surabaya in my birthday": "Blue Fantasy",
+    "send message from your computer": "Blue Fantasy"
+  },
+  "hashes": {
+  }
+}

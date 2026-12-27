@@ -1159,7 +1159,7 @@ namespace USBGuard
         readonly TextBox _box = new TextBox();
         readonly string _prompt, _error;
 
-        PasswordDialog(string prompt, string error)
+        PasswordDialog(string prompt, string error, bool mask = true, string initial = null)
         {
             _prompt = prompt; _error = error;
             FormBorderStyle = FormBorderStyle.None;
@@ -1170,7 +1170,8 @@ namespace USBGuard
             ClientSize = new Size(Theme.S(300), Theme.S(178));
             KeyPreview = true;
 
-            _box.UseSystemPasswordChar = true;
+            _box.UseSystemPasswordChar = mask;
+            if (!mask) { _box.RightToLeft = L.Ar ? RightToLeft.Yes : RightToLeft.No; _box.Text = initial ?? ""; }
             _box.BorderStyle = BorderStyle.FixedSingle;
             _box.BackColor = Theme.Bg;
             _box.ForeColor = Theme.Text;
@@ -1198,7 +1199,7 @@ namespace USBGuard
             var g = e.Graphics; Theme.HQ(g);
             using (var p = new Pen(Theme.Accent, 1.5f)) g.DrawRectangle(p, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
             using (var f = Theme.Font(11f, FontStyle.Bold))
-                Theme.DrawText(g, "🔒  " + _prompt, f, Theme.Text, new RectangleF(Theme.S(16), Theme.S(14), ClientSize.Width - Theme.S(32), Theme.S(26)));
+                Theme.DrawText(g, (_box.UseSystemPasswordChar ? "🔒  " : "") + _prompt, f, Theme.Text, new RectangleF(Theme.S(16), Theme.S(14), ClientSize.Width - Theme.S(32), Theme.S(26)));
             if (!string.IsNullOrEmpty(_error))
                 using (var f2 = Theme.Font(8.5f))
                     Theme.DrawText(g, _error, f2, Theme.Red, new RectangleF(Theme.S(16), Theme.S(42), ClientSize.Width - Theme.S(32), Theme.S(22)));
@@ -1210,6 +1211,13 @@ namespace USBGuard
         public static string Ask(IWin32Window owner, string prompt, string error = null)
         {
             using var d = new PasswordDialog(prompt, error);
+            return d.ShowDialog(owner) == DialogResult.OK ? d._box.Text : null;
+        }
+
+        /// <summary>نافذة ادخال نص عادي (مثل اسم الفايروس)</summary>
+        public static string AskText(IWin32Window owner, string prompt, string initial = null)
+        {
+            using var d = new PasswordDialog(prompt, null, false, initial);
             return d.ShowDialog(owner) == DialogResult.OK ? d._box.Text : null;
         }
     }
@@ -1456,6 +1464,51 @@ namespace USBGuard
         {
             if (disposing) { _t.Dispose(); foreach (var f in _frames) f.Dispose(); }
             base.Dispose(disposing);
+        }
+    }
+}
+
+
+namespace USBGuard
+{
+    /// <summary>مفتاح اختيار بين قسمين (مثل: بدء التشغيل / العمليات)</summary>
+    public class SegmentBar : PaintedControl
+    {
+        public string[] Items = new string[2];
+        int _sel;
+        public event Action<int> Changed;
+        public int Selected { get => _sel; set { if (_sel == value) return; _sel = value; Invalidate(); Changed?.Invoke(value); } }
+        public SegmentBar() { Cursor = Cursors.Hand; Font = Theme.Font(8.5f, FontStyle.Bold); }
+
+        int Visual(int i) => L.Ar ? Items.Length - 1 - i : i;
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            int v = Math.Max(0, Math.Min(Items.Length - 1, e.X * Items.Length / Math.Max(1, Width)));
+            Selected = Visual(v);
+            base.OnMouseClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Theme.HQ(g);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var p = Theme.Round(r, Height / 2f))
+            {
+                using (var b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
+                using var pen = new Pen(Theme.Border); g.DrawPath(pen, p);
+            }
+            float w = Width / (float)Items.Length;
+            for (int v = 0; v < Items.Length; v++)
+            {
+                int i = Visual(v);
+                var cell = new RectangleF(v * w + 3, 3, w - 6, Height - 6);
+                bool sel = i == _sel;
+                if (sel)
+                    using (var p = Theme.Round(cell, cell.Height / 2f))
+                    using (var b = new LinearGradientBrush(cell, Theme.Accent, Theme.Accent2, 0f)) g.FillPath(b, p);
+                Theme.DrawText(g, Items[i] ?? "", Font, sel ? Color.White : Theme.Muted, cell);
+            }
         }
     }
 }

@@ -647,6 +647,7 @@ namespace USBGuard
         /// <summary>يعزل بالحجر الصحي، واذا ما گدر يحذف</summary>
         public static bool Remove(string path, string reason, string source = "USB")
         {
+            if (Exclusions.IsExcluded(path)) return false; // المستخدم يثق بيه
             if (Quarantine.Add(path, reason, source)) return true;
             return Delete(path);
         }

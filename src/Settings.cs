@@ -30,6 +30,8 @@ namespace USBGuard
         public static int  Accent      { get => GetInt("Accent", 0);          set => SetInt("Accent", value); }
         public static bool LightMode   { get => GetBool("LightMode", false);  set => SetBool("LightMode", value); }
         public static bool Ransomware  { get => GetBool("Ransomware", false); set => SetBool("Ransomware", value); }
+        // v1.6
+        public static string DbUpdated { get => GetStr("DbUpdated", "");     set => SetStr("DbUpdated", value); }
         public static int  TotalThreats{ get => GetInt("TotalThreats", 0);    set => SetInt("TotalThreats", value); }
         public static int  TotalRestored{get => GetInt("TotalRestored", 0);   set => SetInt("TotalRestored", value); }
         public static string LastScan  { get => GetStr("LastScan", "");       set => SetStr("LastScan", value); }

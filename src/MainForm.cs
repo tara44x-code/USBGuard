@@ -93,6 +93,12 @@ namespace USBGuard
         readonly WeeklyChart _chart = new WeeklyChart();
         readonly MascotView _mascot = new MascotView();
         bool _toolBusy;
+
+        // ---------------- v1.6 ----------------
+        readonly OutlineButton _btnLearn = new OutlineButton(), _btnRepair = new OutlineButton(), _btnDb = new OutlineButton();
+        readonly SegmentBar _seg = new SegmentBar();
+        readonly LinkText _qExclLink = new LinkText();
+        bool _showExclusions;
         readonly AboutCard _about = new AboutCard();
         readonly LinkText _dev = new LinkText(), _lnkUninstall = new LinkText();
         readonly OutlineButton _btnUpdate = new OutlineButton(), _btnRepo = new OutlineButton();
@@ -362,34 +368,49 @@ namespace USBGuard
             _tTitle.Font = Theme.Font(14f, FontStyle.Bold);
             _tTitle.Align = StringAlignment.Near;
 
-            _btnJunk.Bounds = R(20, 46, W - 40, 40);
-            _btnHosts.Bounds = R(20, 92, W - 40, 40);
-            _btnPortable.Bounds = R(20, 138, W - 40, 40);
-            foreach (var b in new[] { _btnJunk, _btnHosts, _btnPortable }) b.Font = Theme.Font(9.5f, FontStyle.Bold);
+            // شبكة ازرار عمودين
+            var buttons = new[] { _btnJunk, _btnHosts, _btnPortable, _btnLearn, _btnRepair, _btnDb };
+            int bw = (W - 40 - 8) / 2;
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                int row = i / 2, col = i % 2;
+                if (L.Ar) col = 1 - col;
+                buttons[i].Bounds = R(20 + col * (bw + 8), 44 + row * 44, bw, 38);
+                buttons[i].Font = Theme.Font(9f, FontStyle.Bold);
+            }
             _btnJunk.Click += async (s, e) => await RunJunkCleaner();
             _btnHosts.Click += (s, e) => RunHostsCheck();
             _btnPortable.Click += (s, e) => MakePortable();
+            _btnLearn.Click += async (s, e) => await LearnVirus();
+            _btnRepair.Click += (s, e) => RepairNow();
+            _btnDb.Click += async (s, e) => await UpdateDb(manual: true);
 
-            _toolsMsg.Bounds = R(16, 182, W - 32, 34);
+            _toolsMsg.Bounds = R(16, 176, W - 32, 34);
             _toolsMsg.Font = Theme.Font(8.5f);
             _toolsMsg.Color = Theme.Muted;
 
-            _startupTitle.Bounds = R(20, 220, W - 40, 22);
-            _startupTitle.Font = Theme.Font(9.5f, FontStyle.Bold);
+            _seg.Bounds = R(20, 212, W - 40, 30);
+            _seg.Changed += i => RefreshTools();
+
+            _startupTitle.Bounds = R(20, 246, W - 40, 20);
+            _startupTitle.Font = Theme.Font(8.5f, FontStyle.Bold);
             _startupTitle.Color = Theme.Accent2;
             _startupTitle.Align = StringAlignment.Near;
-            _startupList.Bounds = R(20, 246, W - 32, PageH - 254);
+            _startupList.Bounds = R(20, 268, W - 32, PageH - 276);
 
-            p.Controls.AddRange(new Control[] { _tTitle, _btnJunk, _btnHosts, _btnPortable, _toolsMsg, _startupTitle, _startupList });
+            p.Controls.AddRange(new Control[] { _tTitle, _btnJunk, _btnHosts, _btnPortable, _btnLearn, _btnRepair, _btnDb,
+                                                _toolsMsg, _seg, _startupTitle, _startupList });
         }
 
         void ToolsMsg(string t) { _toolsMsg.Text = t; _toolsMsg.Invalidate(); }
 
         void RefreshTools()
         {
+            if (_seg.Selected == 1) { _ = RefreshProcesses(); return; }
             List<StartupEntry> list;
             try { list = StartupManager.List(); } catch { list = new List<StartupEntry>(); }
             _startupTitle.Text = L.F("startup_title", list.Count);
+            _startupList.EmptyText = L.T("startup_empty");
             _startupList.SetItems(list.Select(en => new CardItem
             {
                 Title = en.Name,
@@ -407,6 +428,85 @@ namespace USBGuard
                 },
             }));
             _startupTitle.Invalidate();
+        }
+
+        async Task RefreshProcesses()
+        {
+            _startupTitle.Text = L.T("procs_loading"); _startupTitle.Invalidate();
+            var list = await Task.Run(() => ProcessManager.List());
+            if (_seg.Selected != 1) return;
+            _startupTitle.Text = L.F("procs_title", list.Count); _startupTitle.Invalidate();
+            _startupList.EmptyText = "";
+            _startupList.SetItems(list.Select(pi => new CardItem
+            {
+                Title = $"{pi.Name}  ({pi.Pid})",
+                Subtitle = string.IsNullOrEmpty(pi.Path) ? "—" : pi.Path,
+                Meta = pi.Risk ?? "",
+                Accent = pi.Risk != null ? Theme.Red : Theme.Border,
+                Actions = string.IsNullOrEmpty(pi.Path) ? new List<CardAction>() : new List<CardAction>
+                {
+                    new CardAction { Text = L.T("proc_kill"), Color = Theme.Amber, Click = () => KillProcess(pi, false) },
+                    new CardAction { Text = L.T("proc_isolate"), Color = Theme.Red, Click = () => KillProcess(pi, true) },
+                },
+            }));
+        }
+
+        void KillProcess(ProcInfo pi, bool isolate)
+        {
+            if (isolate && Msg(L.F("proc_isolate_ask", pi.Name, pi.Path), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            if (!ProcessManager.Kill(pi.Pid)) { ToolsMsg(L.F("proc_kill_fail", pi.Name)); return; }
+            if (isolate) { System.Threading.Thread.Sleep(300); Scanner.Remove(pi.Path, "user: " + pi.Name, "PC"); }
+            ToolsMsg(L.F("proc_killed", pi.Name));
+            _ = RefreshProcesses();
+        }
+
+        async Task LearnVirus()
+        {
+            if (_toolBusy) return;
+            using var d = new OpenFileDialog { Title = L.T("learn_pick"), CheckFileExists = true };
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            var path = d.FileName;
+            var name = PasswordDialog.AskText(this, L.T("learn_name"), Path.GetFileNameWithoutExtension(path));
+            if (string.IsNullOrWhiteSpace(name)) return;
+            _toolBusy = true;
+            try
+            {
+                var size = new FileInfo(path).Length;
+                var hash = SignatureDb.Learn(path, name.Trim());
+                Scanner.Remove(path, name.Trim(), "PC");
+                try { Clipboard.SetText(hash); } catch { }
+                Settings.TotalThreats++;
+                if (Msg(L.F("learn_done", hash), MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+
+                var progress = new Progress<string>(t => ToolsMsg(L.F("learn_hunting", t)));
+                var found = await Task.Run(() => SignatureDb.HuntCopies(hash, size, name.Trim(), progress, CancellationToken.None));
+                ToolsMsg(found > 0 ? L.F("learn_found", found) : L.T("learn_none"));
+                History.Add(new ScanRecord { Date = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), Target = "PC", Threats = 1 + found, Items = new List<string> { name.Trim() + " — " + path, "SHA256: " + hash } });
+                if (found > 0) Notify(L.F("learn_found", found), ToolTipIcon.Warning);
+            }
+            catch (Exception ex) { Msg(ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            finally { _toolBusy = false; }
+        }
+
+        void RepairNow()
+        {
+            SystemTools.DisableAutorun();
+            int n = SystemTools.RepairSystem() + KnownMalware.RemoveLogonMessage();
+            try
+            {
+                using var adv = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced");
+                if (Convert.ToInt32(adv.GetValue("HideFileExt", 1)) != 0) { adv.SetValue("HideFileExt", 0, Microsoft.Win32.RegistryValueKind.DWord); n++; }
+            }
+            catch { }
+            ToolsMsg(n > 0 ? L.F("repair_done", n) : L.T("repair_none"));
+        }
+
+        async Task UpdateDb(bool manual)
+        {
+            if (manual) ToolsMsg(L.T("db_updating"));
+            var n = await SignatureDb.UpdateAsync();
+            if (!manual) return;
+            ToolsMsg(n >= 0 ? L.F("db_done", SignatureDb.Version, n) : L.T("db_fail"));
         }
 
         async Task RunJunkCleaner()
@@ -506,11 +606,34 @@ namespace USBGuard
             _qSub.Color = Theme.Muted;
             _qSub.Align = StringAlignment.Near;
             _qList.Bounds = R(20, 70, W - 32, PageH - 78);
-            p.Controls.AddRange(new Control[] { _qTitle, _qDeleteAll, _qSub, _qList });
+            _qExclLink.Font = Theme.Font(8.5f, FontStyle.Bold);
+            _qExclLink.Click += (s, e) => { _showExclusions = !_showExclusions; RefreshQuarantine(); };
+            p.Controls.AddRange(new Control[] { _qTitle, _qDeleteAll, _qExclLink, _qSub, _qList });
         }
 
         void RefreshQuarantine()
         {
+            var excl = Exclusions.List();
+            _qExclLink.Text = _showExclusions ? L.T("q_back") : L.F("q_exclusions", excl.Count);
+            int lw = Measure(_qExclLink), dw = Measure(_qDeleteAll);
+            _qExclLink.Bounds = R(L.Ar ? 20 + (_qDeleteAll.Visible && !_showExclusions ? dw + 12 : 0) : W - 20 - lw - (_qDeleteAll.Visible && !_showExclusions ? dw + 12 : 0), 18, lw, 22);
+            _qExclLink.Invalidate();
+            if (_showExclusions)
+            {
+                _qTitle.Text = L.T("ex_title"); _qTitle.Invalidate();
+                _qSub.Text = L.T("ex_sub"); _qSub.Invalidate();
+                _qDeleteAll.Visible = false;
+                _qList.EmptyText = L.T("ex_empty");
+                _qList.SetItems(excl.Select(x => new CardItem
+                {
+                    Title = Path.GetFileName(x.TrimEnd('\\')),
+                    Subtitle = x,
+                    Accent = Theme.Green,
+                    Actions = new List<CardAction> { new CardAction { Text = L.T("ex_remove"), Color = Theme.Red, Click = () => { Exclusions.Remove(x); RefreshQuarantine(); } } },
+                }));
+                return;
+            }
+            _qTitle.Text = L.T("q_title"); _qTitle.Invalidate();
             var items = Quarantine.Items();
             _tabs.Badge = items.Count; _tabs.Invalidate();
             _qSub.Text = items.Count == 0 ? L.T("q_sub") : L.F("q_count", items.Count) + " • " + L.T("q_sub");
@@ -526,8 +649,21 @@ namespace USBGuard
                 {
                     new CardAction { Text = L.T("q_delete"), Color = Theme.Red, Click = () => Quarantine.Delete(q.Id) },
                     new CardAction { Text = L.T("q_restore"), Color = Theme.Accent2, Click = () => RestoreItem(q) },
+                    new CardAction { Text = L.T("q_exclude"), Color = Theme.Green, Click = () => ExcludeItem(q) },
                 },
             }));
+        }
+
+        void ExcludeItem(QuarantineItem q)
+        {
+            if (!Security.Require(this)) return;
+            if (Msg(L.F("q_exclude_ask", q.OriginalPath), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (Quarantine.Restore(q.Id, out var to))
+            {
+                Exclusions.Add(to);
+                Msg(L.F("q_restored", to), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else Msg(L.T("q_restore_fail"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         void RestoreItem(QuarantineItem q)
@@ -915,6 +1051,10 @@ namespace USBGuard
             _btnJunk.Text = L.T("tool_junk");
             _btnHosts.Text = L.T("tool_hosts");
             _btnPortable.Text = L.T("tool_portable");
+            _btnLearn.Text = L.T("tool_learn");
+            _btnRepair.Text = L.T("tool_repair");
+            _btnDb.Text = L.T("tool_db");
+            _seg.Items = new[] { L.T("seg_startup"), L.T("seg_procs") };
             _startupList.EmptyText = L.T("startup_empty");
             _chart.Title = L.T("chart_title");
             _tGame.Text = L.T("opt_gamemode");
@@ -1434,10 +1574,14 @@ namespace USBGuard
             else if (Settings.AutoScan)
                 foreach (var r in _driveList.Items.Where(x => x.Kind == 0).Select(x => x.Root).ToList()) StartScan(r);
 
+            _ = Task.Run(() => SignatureDb.Load());
             if (Settings.AutoUpdate)
             {
                 await Task.Delay(8000);
                 await CheckUpdates(manual: false);
+                // قاعدة الفايروسات: مرة باليوم
+                if (!DateTime.TryParse(Settings.DbUpdated, out var dbLast) || (DateTime.Now - dbLast).TotalHours > 20)
+                    await UpdateDb(manual: false);
             }
         }
 
